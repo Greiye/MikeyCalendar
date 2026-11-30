@@ -9,12 +9,13 @@ interface Props {
   onSave: (draft: EventDraft) => Promise<void>;
   onDelete: () => Promise<void>;
   onClose: () => void;
+  onSwitchToTask?: () => void;
 }
 
 const D = 'yyyy-MM-dd';
 const T = 'HH:mm';
 
-export function EventModal({ event, initial, calendars, onSave, onDelete, onClose }: Props) {
+export function EventModal({ event, initial, calendars, onSave, onDelete, onClose, onSwitchToTask }: Props) {
   const cal = calendars.find((c) => c.id === (event?.calendarId ?? initial.calendarId));
   const readOnly = !!event && !cal?.writable;
   const writable = calendars.filter((c) => c.writable);
@@ -101,6 +102,12 @@ export function EventModal({ event, initial, calendars, onSave, onDelete, onClos
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-label={event ? 'Edit event' : 'New event'}>
         <div className="modal-bar" style={{ background: cal?.color }} />
+        {onSwitchToTask && (
+          <div className="seg kind">
+            <button type="button" className="on">Event</button>
+            <button type="button" onClick={onSwitchToTask}>Task</button>
+          </div>
+        )}
         <input
           ref={titleRef}
           className="modal-title"

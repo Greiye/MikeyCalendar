@@ -1,6 +1,8 @@
-import { addDays, addMonths, addWeeks, format, isSameMonth, isSameYear, setHours, startOfHour } from 'date-fns';
+import { addDays, startOfDay, addMonths, addWeeks, format, isSameMonth, isSameYear, setHours, startOfHour } from 'date-fns';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EventModal } from './components/EventModal';
+import { TaskModal } from './components/TaskModal';
+import { TasksPanel } from './components/TasksPanel';
 import { defaultDraft } from './lib/draft';
 import { MiniMonth } from './components/MiniMonth';
 import { MonthView } from './components/MonthView';
@@ -8,7 +10,7 @@ import { TimeGridView } from './components/TimeGridView';
 import { DemoBackend } from './lib/demo';
 import { GoogleAuth, GoogleBackend } from './lib/google';
 import { visibleRange } from './lib/layout';
-import type { Backend, CalEvent, Calendar, EventDraft, ViewMode } from './lib/types';
+import type { Backend, CalEvent, Calendar, EventDraft, Task, TaskDraft, TaskList, ViewMode } from './lib/types';
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 const forceDemo = new URLSearchParams(location.search).has('demo');
@@ -31,7 +33,27 @@ function persist(key: string, v: unknown) {
   }
 }
 
-type ModalState = { event: CalEvent | null; draft: EventDraft } | null;
+type ModalState =
+  | { kind: 'event'; event: CalEvent | null; draft: EventDraft }
+  | { kind: 'task'; task: Task | null; draft: TaskDraft; fromEvent?: EventDraft }
+  | null;
+
+function taskToItem(t: Task, color?: string): CalEvent {
+  const start = startOfDay(t.due!);
+  return {
+    id: 'task:' + t.id,
+    calendarId: 'tasklist:' + t.listId,
+    title: t.title,
+    description: t.notes,
+    location: '',
+    start,
+    end: addDays(start, 1),
+    allDay: true,
+    recurring: false,
+    color,
+    task: t,
+  };
+}
 
 export default function App() {
   const [signedIn, setSignedIn] = useState(() => !auth || auth.signedIn);
@@ -46,6 +68,10 @@ export default function App() {
   const [modal, setModal] = useState<ModalState>(null);
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 900);
   const [reloadKey, setReloadKey] = useState(0);
+  const [taskLists, setTaskLists] = useState<TaskList[]>([]);
+  const [hiddenLists, setHiddenLists] = useState<string[]>(() => store<string[]>('hiddenTaskLists', []));
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasksPanel, setTasksPanel] = useState(() => store<boolean>('tasksPanel', window.innerWidth > 1200));
 
   const range = useMemo(() => visibleRange(view, date), [view, date]);
   const calMap = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
@@ -54,6 +80,15 @@ export default function App() {
 
   useEffect(() => persist('view', view), [view]);
   useEffect(() => persist('hiddenCalendars', hidden), [hidden]);
+  useEffect(() => persist('hiddenTaskLists', hiddenLists), [hiddenLists]);
+  useEffect(() => persist('tasksPanel', tasksPanel), [tasksPanel]);
+
+  const listMap = useMemo(() => new Map(taskLists.map((l) => [l.id, l])), [taskLists]);
+  const visibleListIds = useMemo(() => taskLists.filter((l) => !hiddenLists.includes(l.id)).map((l) => l.id), [taskLists, hiddenLists]);
+  const calendarItems = useMemo(
+    () => [...events, ...tasks.filter((t) => t.due).map((t) => taskToItem(t, listMap.get(t.listId)?.color))],
+    [events, tasks, listMap],
+  );
 
   const signIn = async () => {
     setAuthError(null);
@@ -69,6 +104,8 @@ export default function App() {
     setSignedIn(false);
     setCalendars([]);
     setEvents([]);
+    setTaskLists([]);
+    setTasks([]);
   };
 
   // Calendars
@@ -76,6 +113,28 @@ export default function App() {
     if (!signedIn) return;
     backend.listCalendars().then(setCalendars, (e: Error) => setError(e.message));
   }, [signedIn]);
+
+  // Task lists
+  useEffect(() => {
+    if (!signedIn) return;
+    backend.listTaskLists().then(setTaskLists, (e: Error) => setError(`Tasks: ${e.message}`));
+  }, [signedIn]);
+
+  // All tasks in visible lists (Tasks API has no server-side range filter worth using for undated tasks)
+  useEffect(() => {
+    if (!signedIn || visibleListIds.length === 0) {
+      setTasks([]);
+      return;
+    }
+    let cancelled = false;
+    backend
+      .listTasks(visibleListIds)
+      .then((t) => !cancelled && setTasks(t))
+      .catch((e: Error) => !cancelled && setError(`Tasks: ${e.message}`));
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, visibleListIds, reloadKey]);
 
   // Events for visible range
   useEffect(() => {
@@ -111,12 +170,17 @@ export default function App() {
   const openCreate = useCallback(
     (start: Date, allDay: boolean) => {
       if (!defaultCal) return;
-      setModal({ event: null, draft: defaultDraft(start, allDay, defaultCal.id) });
+      setModal({ kind: 'event', event: null, draft: defaultDraft(start, allDay, defaultCal.id) });
     },
     [defaultCal],
   );
+  const openTask = (t: Task) =>
+    setModal({ kind: 'task', task: t, draft: { listId: t.listId, title: t.title, notes: t.notes, due: t.due, completed: t.completed } });
   const openEdit = (e: CalEvent) =>
-    setModal({
+    e.task
+      ? openTask(e.task)
+      : setModal({
+      kind: 'event',
       event: e,
       draft: { calendarId: e.calendarId, title: e.title, description: e.description, location: e.location, start: e.start, end: e.end, allDay: e.allDay },
     });
@@ -134,6 +198,7 @@ export default function App() {
       else if (k === 't') setDate(new Date());
       else if (k === 'arrowright' || k === 'n' || k === 'j') step(1);
       else if (k === 'arrowleft' || k === 'p' || k === 'k') step(-1);
+      else if (k === 'g') setTasksPanel((v) => !v);
       else if (k === 'c') openCreate(startOfHour(setHours(date, Math.max(9, new Date().getHours() + 1))), false);
       else return;
       e.preventDefault();
@@ -152,14 +217,46 @@ export default function App() {
     return `${format(a, 'MMM yyyy')} – ${format(b, 'MMM yyyy')}`;
   }, [view, date, range]);
 
+  const toggleTask = async (t: Task) => {
+    const next = { ...t, completed: !t.completed };
+    setTasks((ts) => ts.map((x) => (x.id === t.id && x.listId === t.listId ? next : x)));
+    try {
+      await backend.updateTask(t, { listId: t.listId, title: t.title, notes: t.notes, due: t.due, completed: !t.completed });
+    } catch (e) {
+      setError(`Tasks: ${(e as Error).message}`);
+      reload();
+    }
+  };
+  const quickAdd = async (title: string, listId: string) => {
+    const t = await backend.createTask({ listId, title, notes: '', due: null, completed: false });
+    setTasks((ts) => [...ts, t]);
+  };
+  const saveTask = async (d: TaskDraft) => {
+    if (modal?.kind !== 'task') return;
+    if (modal.task) await backend.updateTask(modal.task, d);
+    else await backend.createTask(d);
+    setModal(null);
+    reload();
+  };
+  const removeTask = async () => {
+    if (modal?.kind === 'task' && modal.task) await backend.deleteTask(modal.task);
+    setModal(null);
+    reload();
+  };
+  const switchToTask = () => {
+    if (modal?.kind !== 'event' || !visibleListIds.length && !taskLists.length) return;
+    const listId = visibleListIds[0] ?? taskLists[0].id;
+    setModal({ kind: 'task', task: null, draft: { listId, title: modal.draft.title, notes: '', due: startOfDay(modal.draft.start), completed: false }, fromEvent: modal.draft });
+  };
+
   const save = async (d: EventDraft) => {
-    if (modal?.event) await backend.updateEvent(modal.event, d);
+    if (modal?.kind === 'event' && modal.event) await backend.updateEvent(modal.event, d);
     else await backend.createEvent(d);
     setModal(null);
     reload();
   };
   const remove = async () => {
-    if (modal?.event) await backend.deleteEvent(modal.event);
+    if (modal?.kind === 'event' && modal.event) await backend.deleteEvent(modal.event);
     setModal(null);
     reload();
   };
@@ -179,7 +276,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app${sidebar ? ' with-sidebar' : ''}`}>
+    <div className={`app${sidebar ? ' with-sidebar' : ''}${tasksPanel ? ' with-tasks' : ''}`}>
       <header className="toolbar">
         <button className="icon" onClick={() => setSidebar((s) => !s)} aria-label="Toggle sidebar">☰</button>
         <button className="btn" onClick={() => setDate(new Date())} title="Today (T)">Today</button>
@@ -202,6 +299,9 @@ export default function App() {
             </button>
           ))}
         </div>
+        <button className={`btn${tasksPanel ? ' on' : ''}`} onClick={() => setTasksPanel((v) => !v)} aria-pressed={tasksPanel} title="Tasks (G)">
+          ✓ Tasks
+        </button>
         {auth && <button className="btn ghost" onClick={signOut}>Sign out</button>}
       </header>
 
@@ -225,10 +325,26 @@ export default function App() {
               </label>
             ))}
           </div>
+          {taskLists.length > 0 && (
+            <div className="cals">
+              <h2>Task lists</h2>
+              {taskLists.map((l) => (
+                <label key={l.id} className="cal-row">
+                  <input
+                    type="checkbox"
+                    checked={!hiddenLists.includes(l.id)}
+                    onChange={(e) => setHiddenLists((h) => (e.target.checked ? h.filter((x) => x !== l.id) : [...h, l.id]))}
+                    style={{ accentColor: l.color }}
+                  />
+                  <span className="cal-name">{l.title}</span>
+                </label>
+              ))}
+            </div>
+          )}
           {backend.kind === 'demo' && (
             <button className="small-link" onClick={() => { (backend as DemoBackend).reset(); reload(); }}>Reset demo data</button>
           )}
-          <p className="hint">Keys: T today · D/W/M view · ←/→ move · C create</p>
+          <p className="hint">Keys: T today · D/W/M view · ←/→ move · C create · G tasks</p>
         </aside>
       )}
 
@@ -242,8 +358,9 @@ export default function App() {
           <MonthView
             date={date}
             days={range.days}
-            events={events}
+            events={calendarItems}
             calendars={calMap}
+            onTaskToggle={toggleTask}
             onDayClick={(d) => openCreate(d, true)}
             onDayOpen={(d) => { setDate(d); setView('day'); }}
             onEventClick={openEdit}
@@ -252,8 +369,9 @@ export default function App() {
           <TimeGridView
             key={view}
             days={range.days}
-            events={events}
+            events={calendarItems}
             calendars={calMap}
+            onTaskToggle={toggleTask}
             onSlotClick={openCreate}
             onDayOpen={(d) => { setDate(d); setView('day'); }}
             onEventClick={openEdit}
@@ -261,7 +379,18 @@ export default function App() {
         )}
       </main>
 
-      {modal && (
+      {tasksPanel && (
+        <TasksPanel
+          tasks={tasks}
+          lists={taskLists.filter((l) => visibleListIds.includes(l.id))}
+          onToggle={toggleTask}
+          onOpen={openTask}
+          onQuickAdd={quickAdd}
+          onClose={() => setTasksPanel(false)}
+        />
+      )}
+
+      {modal?.kind === 'event' && (
         <EventModal
           event={modal.event}
           initial={modal.draft}
@@ -269,6 +398,19 @@ export default function App() {
           onSave={save}
           onDelete={remove}
           onClose={() => setModal(null)}
+          onSwitchToTask={!modal.event && taskLists.length ? switchToTask : undefined}
+        />
+      )}
+      {modal?.kind === 'task' && (
+        <TaskModal
+          key={modal.task?.id ?? 'new'}
+          task={modal.task}
+          initial={modal.draft}
+          lists={taskLists}
+          onSave={saveTask}
+          onDelete={removeTask}
+          onClose={() => setModal(null)}
+          onSwitchToEvent={modal.fromEvent ? () => setModal({ kind: 'event', event: null, draft: modal.fromEvent! }) : undefined}
         />
       )}
     </div>

@@ -1,7 +1,30 @@
 import { addDays, addHours, setHours, startOfDay, startOfWeek } from 'date-fns';
-import type { Backend, CalEvent, Calendar, EventDraft } from './types';
+import type { Backend, CalEvent, Calendar, EventDraft, Task, TaskDraft, TaskList } from './types';
 
 const KEY = 'demo.events.v1';
+const TKEY = 'demo.tasks.v1';
+
+const TASK_LISTS: TaskList[] = [
+  { id: 'my', title: 'My Tasks', color: '#7c3aed' },
+  { id: 'errands', title: 'Errands', color: '#db2777' },
+];
+
+function seedTasks(): Task[] {
+  const today = startOfDay(new Date());
+  const t = (id: string, listId: string, title: string, dueOffset: number | null, completed = false, notes = ''): Task => ({
+    id, listId, title, notes, completed, due: dueOffset === null ? null : addDays(today, dueOffset),
+  });
+  return [
+    t('t1', 'my', 'Send invoice to client', -1),
+    t('t2', 'my', 'Review PR feedback', 0),
+    t('t3', 'my', 'Book flights', 2, false, 'Check fares for Fri evening'),
+    t('t4', 'errands', 'Pick up dry cleaning', 0, true),
+    t('t5', 'errands', 'Buy birthday gift', 5),
+    t('t6', 'my', 'Read architecture doc', null),
+    t('t7', 'errands', 'Renew passport', null),
+  ];
+}
+
 
 const CALENDARS: Calendar[] = [
   { id: 'personal', name: 'Personal', color: '#2563eb', primary: true, writable: true },
@@ -29,6 +52,16 @@ function seed(): CalEvent[] {
   ];
 }
 
+function loadTasks(): Task[] {
+  try {
+    const raw = localStorage.getItem(TKEY);
+    if (raw) return (JSON.parse(raw) as Task[]).map((t) => ({ ...t, due: t.due ? new Date(t.due) : null }));
+  } catch {
+    /* fall through */
+  }
+  return seedTasks();
+}
+
 function load(): CalEvent[] {
   try {
     const raw = localStorage.getItem(KEY);
@@ -48,6 +81,7 @@ export class DemoBackend implements Backend {
   private save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.events));
+      localStorage.setItem(TKEY, JSON.stringify(this.tasks));
     } catch {
       /* ignore */
     }
@@ -82,6 +116,37 @@ export class DemoBackend implements Backend {
 
   reset() {
     this.events = seed();
+    this.tasks = seedTasks();
+    this.save();
+  }
+
+  // ---- Tasks ----
+  private tasks = loadTasks();
+
+  async listTaskLists() {
+    return TASK_LISTS;
+  }
+
+  async listTasks(ids: string[]) {
+    return this.tasks.filter((t) => ids.includes(t.listId));
+  }
+
+  async createTask(d: TaskDraft) {
+    const t: Task = { ...d, id: 't' + Date.now().toString(36) };
+    this.tasks.push(t);
+    this.save();
+    return t;
+  }
+
+  async updateTask(orig: Task, d: TaskDraft) {
+    const t: Task = { ...orig, ...d };
+    this.tasks = this.tasks.map((x) => (x.id === orig.id ? t : x));
+    this.save();
+    return t;
+  }
+
+  async deleteTask(task: Task) {
+    this.tasks = this.tasks.filter((x) => x.id !== task.id);
     this.save();
   }
 }

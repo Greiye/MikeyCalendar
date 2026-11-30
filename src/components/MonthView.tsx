@@ -1,5 +1,6 @@
 import { format, isSameDay, isSameMonth, isToday } from 'date-fns';
-import type { CalEvent, Calendar } from '../lib/types';
+import type { CalEvent, Calendar, Task } from '../lib/types';
+import { Bar } from './Bar';
 import { isAllDayLike, layoutBars } from '../lib/layout';
 
 interface Props {
@@ -10,11 +11,12 @@ interface Props {
   onDayClick: (d: Date) => void;
   onDayOpen: (d: Date) => void;
   onEventClick: (e: CalEvent) => void;
+  onTaskToggle: (t: Task) => void;
 }
 
 const MAX_ROWS = 3;
 
-export function MonthView({ date, days, events, calendars, onDayClick, onDayOpen, onEventClick }: Props) {
+export function MonthView({ date, days, events, calendars, onDayClick, onDayOpen, onEventClick, onTaskToggle }: Props) {
   const weeks: Date[][] = [];
   for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
   const bars = events.filter(isAllDayLike);
@@ -96,23 +98,15 @@ export function MonthView({ date, days, events, calendars, onDayClick, onDayOpen
                 {segs
                   .filter((s) => s.row < MAX_ROWS)
                   .map((s) => (
-                    <button
+                    <Bar
                       key={s.event.id + s.event.calendarId}
-                      className={`bar${s.continuesBefore ? ' cont-l' : ''}${s.continuesAfter ? ' cont-r' : ''}`}
-                      style={{
-                        gridColumn: `${s.startCol + 1} / span ${s.span}`,
-                        gridRow: s.row + 1,
-                        background: s.event.color ?? calendars.get(s.event.calendarId)?.color,
-                      }}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        onEventClick(s.event);
-                      }}
-                      title={s.event.title}
-                    >
-                      {!s.event.allDay && <span className="chip-time">{format(s.event.start, 'h:mmaaaaa')}</span>}
-                      {s.event.title}
-                    </button>
+                      seg={s}
+                      color={s.event.color ?? calendars.get(s.event.calendarId)?.color}
+                      style={{ gridColumn: `${s.startCol + 1} / span ${s.span}`, gridRow: s.row + 1 }}
+                      showTime
+                      onClick={onEventClick}
+                      onTaskToggle={onTaskToggle}
+                    />
                   ))}
               </div>
             </div>

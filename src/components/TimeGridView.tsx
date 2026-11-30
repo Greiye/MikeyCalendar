@@ -1,6 +1,7 @@
 import { addMinutes, format, isToday, startOfDay } from 'date-fns';
 import { useEffect, useRef, useState } from 'react';
-import type { CalEvent, Calendar } from '../lib/types';
+import type { CalEvent, Calendar, Task } from '../lib/types';
+import { Bar } from './Bar';
 import { isAllDayLike, layoutBars, layoutDay } from '../lib/layout';
 
 interface Props {
@@ -10,12 +11,13 @@ interface Props {
   onSlotClick: (start: Date, allDay: boolean) => void;
   onDayOpen: (d: Date) => void;
   onEventClick: (e: CalEvent) => void;
+  onTaskToggle: (t: Task) => void;
 }
 
 const HOUR_PX = 48;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
-export function TimeGridView({ days, events, calendars, onSlotClick, onDayOpen, onEventClick }: Props) {
+export function TimeGridView({ days, events, calendars, onSlotClick, onDayOpen, onEventClick, onTaskToggle }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -58,15 +60,14 @@ export function TimeGridView({ days, events, calendars, onSlotClick, onDayOpen, 
             />
           ))}
           {bars.map((s) => (
-            <button
+            <Bar
               key={s.event.id + s.event.calendarId}
-              className={`bar${s.continuesBefore ? ' cont-l' : ''}${s.continuesAfter ? ' cont-r' : ''}`}
-              style={{ gridColumn: `${s.startCol + 1} / span ${s.span}`, gridRow: s.row + 1, background: color(s.event) }}
-              onClick={() => onEventClick(s.event)}
-              title={s.event.title}
-            >
-              {s.event.title}
-            </button>
+              seg={s}
+              color={color(s.event)}
+              style={{ gridColumn: `${s.startCol + 1} / span ${s.span}`, gridRow: s.row + 1 }}
+              onClick={onEventClick}
+              onTaskToggle={onTaskToggle}
+            />
           ))}
         </div>
       </div>

@@ -1,7 +1,8 @@
 import { addDays, format, parseISO, startOfDay } from 'date-fns';
-import type { Backend, CalEvent, Calendar, EventDraft } from './types';
+import type { Backend, CalEvent, Calendar, EventDraft, Task, TaskDraft, TaskList } from './types';
 
-const SCOPE = 'https://www.googleapis.com/auth/calendar';
+const SCOPE = 'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/tasks';
+const TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
 const API = 'https://www.googleapis.com/calendar/v3';
 const TOKEN_KEY = 'gcal.token';
 
@@ -223,7 +224,7 @@ export class GoogleBackend implements Backend {
 
   private async req<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
     const token = await this.auth.getToken();
-    const res = await fetch(API + path, {
+    const res = await fetch(path.startsWith('https://') ? path : API + path, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
     });
@@ -321,4 +322,108 @@ export class GoogleBackend implements Backend {
       method: 'DELETE',
     });
   }
+
+  // ---- Google Tasks ----
+
+  async listTaskLists(): Promise<TaskList[]> {
+    const out: TaskList[] = [];
+    let pageToken: string | undefined;
+    do {
+      const q = new URLSearchParams({ maxResults: '100' });
+      if (pageToken) q.set('pageToken', pageToken);
+      const r = await this.req<{ items?: GTaskList[]; nextPageToken?: string }>(`${TASKS_API}/users/@me/lists?${q}`);
+      for (const l of r.items ?? []) out.push({ id: l.id, title: l.title, color: TASK_COLORS[out.length % TASK_COLORS.length] });
+      pageToken = r.nextPageToken;
+    } while (pageToken);
+    return out;
+  }
+
+  async listTasks(listIds: string[]): Promise<Task[]> {
+    const lists = await Promise.all(
+      listIds.map(async (lid) => {
+        const tasks: Task[] = [];
+        let pageToken: string | undefined;
+        do {
+          const q = new URLSearchParams({ maxResults: '100', showCompleted: 'true', showHidden: 'true' });
+          if (pageToken) q.set('pageToken', pageToken);
+          const r = await this.req<{ items?: GTask[]; nextPageToken?: string }>(
+            `${TASKS_API}/lists/${encodeURIComponent(lid)}/tasks?${q}`,
+          );
+          for (const t of r.items ?? []) if (!t.deleted) tasks.push(taskFromGoogle(lid, t));
+          pageToken = r.nextPageToken;
+        } while (pageToken);
+        return tasks;
+      }),
+    );
+    return lists.flat();
+  }
+
+  async createTask(d: TaskDraft): Promise<Task> {
+    const t = await this.req<GTask>(`${TASKS_API}/lists/${encodeURIComponent(d.listId)}/tasks`, {
+      method: 'POST',
+      body: JSON.stringify(taskToGoogle(d)),
+    });
+    return taskFromGoogle(d.listId, t);
+  }
+
+  async updateTask(orig: Task, d: TaskDraft): Promise<Task> {
+    if (d.listId !== orig.listId) {
+      // Tasks API can't move across lists reliably; recreate in the target list.
+      const created = await this.createTask(d);
+      await this.deleteTask(orig);
+      return created;
+    }
+    const t = await this.req<GTask>(
+      `${TASKS_API}/lists/${encodeURIComponent(orig.listId)}/tasks/${encodeURIComponent(orig.id)}`,
+      { method: 'PATCH', body: JSON.stringify(taskToGoogle(d)) },
+    );
+    return taskFromGoogle(orig.listId, t);
+  }
+
+  async deleteTask(task: Task): Promise<void> {
+    await this.req<void>(`${TASKS_API}/lists/${encodeURIComponent(task.listId)}/tasks/${encodeURIComponent(task.id)}`, {
+      method: 'DELETE',
+    });
+  }
+}
+
+interface GTaskList {
+  id: string;
+  title: string;
+}
+interface GTask {
+  id: string;
+  title?: string;
+  notes?: string;
+  due?: string;
+  status: 'needsAction' | 'completed';
+  deleted?: boolean;
+  parent?: string;
+  position?: string;
+}
+
+export const TASK_COLORS = ['#7c3aed', '#db2777', '#0891b2', '#65a30d', '#ca8a04'];
+
+function taskFromGoogle(listId: string, t: GTask): Task {
+  return {
+    id: t.id,
+    listId,
+    title: t.title || '(No title)',
+    notes: t.notes ?? '',
+    // Due is a date encoded as UTC midnight; take the date part as a local date.
+    due: t.due ? parseISO(t.due.slice(0, 10)) : null,
+    completed: t.status === 'completed',
+    parentId: t.parent,
+    position: t.position,
+  };
+}
+
+function taskToGoogle(d: TaskDraft) {
+  return {
+    title: d.title,
+    notes: d.notes,
+    due: d.due ? `${format(d.due, 'yyyy-MM-dd')}T00:00:00.000Z` : null,
+    status: d.completed ? 'completed' : 'needsAction',
+    ...(d.completed ? {} : { completed: null }),
+  };
 }

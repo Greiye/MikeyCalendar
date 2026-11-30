@@ -1,6 +1,6 @@
 # Personal Calendar
 
-Client-only React + Vite + TypeScript calendar backed by the Google Calendar API.
+Client-only React + Vite + TypeScript calendar backed by the Google Calendar and Google Tasks APIs.
 No backend, no client secret: OAuth uses Google Identity Services' token flow in the browser.
 
 ## Features
@@ -11,15 +11,19 @@ No backend, no client secret: OAuth uses Google Identity Services' token flow in
 - Recurring events: edits apply to the single occurrence
 - Read-only calendars (holidays, shared) open read-only
 - Keys: `T` today · `D`/`W`/`M` view · `←`/`→` (or `J`/`K`) move · `C` create · `Esc` close
+- **Google Tasks**: dated tasks appear on the calendar (all-day lane) with a tick to complete;
+  Tasks panel (`G` or **Tasks** button) groups Overdue / Today / Upcoming / No date / Completed;
+  quick-add, edit title/notes/due date, complete, delete, move between lists; toggle task lists in the sidebar;
+  click any slot → switch the new-item dialog between **Event** and **Task**
 - Light/dark (follows OS), mobile layout
 - Demo mode with local sample data: no client ID set, or append `?demo`
 
 ## Google setup (once, ~5 min)
 1. https://console.cloud.google.com/ → create/select a project.
-2. **APIs & Services → Library** → enable **Google Calendar API**.
+2. **APIs & Services → Library** → enable **Google Calendar API** and **Google Tasks API**.
 3. **APIs & Services → OAuth consent screen** (Google Auth Platform):
    - User type **External**, app name e.g. "Personal Calendar", your email as support/developer contact.
-   - **Data access / Scopes**: add `https://www.googleapis.com/auth/calendar`.
+   - **Data access / Scopes**: add `https://www.googleapis.com/auth/calendar` and `https://www.googleapis.com/auth/tasks`.
    - **Audience / Test users**: add your Google account. Leaving the app in *Testing* is fine for personal use
      (tokens are short-lived anyway; you just re-click Sign in).
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID**
@@ -42,10 +46,12 @@ When hosting, set `VITE_GOOGLE_CLIENT_ID` at build time and add the site origin 
 
 ## Notes
 - Access token lives in `sessionStorage` (~1h). When it expires the next API call re-prompts via Google's popup.
-- Scope is full `calendar` (needed to list calendars and write events).
+- Scopes: full `calendar` (list calendars, write events) and `tasks`.
+- Google Tasks stores due dates without a time, so tasks always show as all-day items.
+- Moving a task to another list recreates it there (new ID; subtasks under it are not carried over).
 
 ## Layout
-- `src/lib/google.ts` — GIS auth + Calendar REST backend
+- `src/lib/google.ts` — GIS auth + Calendar and Tasks REST backend
 - `src/lib/demo.ts` — localStorage demo backend (same interface)
 - `src/lib/layout.ts` — view ranges, multi-day bar packing, overlap columns
-- `src/components/` — MonthView, TimeGridView (week/day), EventModal, MiniMonth
+- `src/components/` — MonthView, TimeGridView (week/day), EventModal, TaskModal, TasksPanel, MiniMonth
