@@ -15,7 +15,10 @@ No backend, no client secret: OAuth uses Google Identity Services' token flow in
   Tasks panel (`G` or **Tasks** button) groups Overdue / Today / Upcoming / No date / Completed;
   quick-add, edit title/notes/due date, complete, delete, move between lists; toggle task lists in the sidebar;
   click any slot → switch the new-item dialog between **Event** and **Task**
-- Light/dark (follows OS), mobile layout
+- **Settings → Appearance** (⚙ in toolbar or sidebar): Default (follows OS), Light, Dark, or **Study notebook**
+  (kraft-paper sidebar, ruled notebook paper with red margin and hole punches, Dymo-tape title,
+  sticky-note tasks panel, handwritten + Courier fonts, classroom backdrop). Saved per browser.
+- Mobile layout
 - Demo mode with local sample data: no client ID set, or append `?demo`
 
 ## Google setup (once, ~5 min)
@@ -54,4 +57,5 @@ When hosting, set `VITE_GOOGLE_CLIENT_ID` at build time and add the site origin 
 - `src/lib/google.ts` — GIS auth + Calendar and Tasks REST backend
 - `src/lib/demo.ts` — localStorage demo backend (same interface)
 - `src/lib/layout.ts` — view ranges, multi-day bar packing, overlap columns
+- `src/theme-study.css`, `src/lib/theme.ts`, `public/classroom.jpg` — Study notebook theme
 - `src/components/` — MonthView, TimeGridView (week/day), EventModal, TaskModal, TasksPanel, MiniMonth

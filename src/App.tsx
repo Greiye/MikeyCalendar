@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EventModal } from './components/EventModal';
 import { TaskModal } from './components/TaskModal';
 import { TasksPanel } from './components/TasksPanel';
+import { SettingsModal } from './components/SettingsModal';
+import { applyTheme, loadTheme, type Theme } from './lib/theme';
 import { defaultDraft } from './lib/draft';
 import { MiniMonth } from './components/MiniMonth';
 import { MonthView } from './components/MonthView';
@@ -68,6 +70,8 @@ export default function App() {
   const [modal, setModal] = useState<ModalState>(null);
   const [sidebar, setSidebar] = useState(() => window.innerWidth > 900);
   const [reloadKey, setReloadKey] = useState(0);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [taskLists, setTaskLists] = useState<TaskList[]>([]);
   const [hiddenLists, setHiddenLists] = useState<string[]>(() => store<string[]>('hiddenTaskLists', []));
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -79,6 +83,7 @@ export default function App() {
   const defaultCal = calendars.find((c) => c.primary && c.writable) ?? calendars.find((c) => c.writable);
 
   useEffect(() => persist('view', view), [view]);
+  useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => persist('hiddenCalendars', hidden), [hidden]);
   useEffect(() => persist('hiddenTaskLists', hiddenLists), [hiddenLists]);
   useEffect(() => persist('tasksPanel', tasksPanel), [tasksPanel]);
@@ -188,7 +193,7 @@ export default function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modal || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modal || settingsOpen || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select')) return;
       const k = e.key.toLowerCase();
@@ -205,7 +210,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modal, step, openCreate, date]);
+  }, [modal, settingsOpen, step, openCreate, date]);
 
   const title = useMemo(() => {
     if (view === 'month') return format(date, 'MMMM yyyy');
@@ -284,7 +289,7 @@ export default function App() {
           <button className="icon" onClick={() => step(-1)} aria-label="Previous (←)">‹</button>
           <button className="icon" onClick={() => step(1)} aria-label="Next (→)">›</button>
         </div>
-        <h1 className="title">{title}</h1>
+        <h1 className="title"><span className="title-text">{title}</span></h1>
         {loading && <span className="spinner" aria-label="Loading" />}
         <span className="grow" />
         {backend.kind === 'demo' && (
@@ -302,6 +307,7 @@ export default function App() {
         <button className={`btn${tasksPanel ? ' on' : ''}`} onClick={() => setTasksPanel((v) => !v)} aria-pressed={tasksPanel} title="Tasks (G)">
           ✓ Tasks
         </button>
+        <button className="icon settings-btn" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings">⚙</button>
         {auth && <button className="btn ghost" onClick={signOut}>Sign out</button>}
       </header>
 
@@ -344,6 +350,7 @@ export default function App() {
           {backend.kind === 'demo' && (
             <button className="small-link" onClick={() => { (backend as DemoBackend).reset(); reload(); }}>Reset demo data</button>
           )}
+          <button className="btn settings-link" onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
           <p className="hint">Keys: T today · D/W/M view · ←/→ move · C create · G tasks</p>
         </aside>
       )}
@@ -389,6 +396,8 @@ export default function App() {
           onClose={() => setTasksPanel(false)}
         />
       )}
+
+      {settingsOpen && <SettingsModal theme={theme} onTheme={setTheme} onClose={() => setSettingsOpen(false)} />}
 
       {modal?.kind === 'event' && (
         <EventModal

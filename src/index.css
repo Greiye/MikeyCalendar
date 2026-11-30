@@ -21,7 +21,7 @@
   background: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #15171a;
     --bg-2: #1c1f23;
     --fg: #e6e8eb;
@@ -37,6 +37,21 @@
     color-scheme: dark;
   }
 }
+:root[data-theme="dark"] {
+    --bg: #15171a;
+    --bg-2: #1c1f23;
+    --fg: #e6e8eb;
+    --fg-2: #a3abb5;
+    --fg-3: #737b86;
+    --line: #2c3036;
+    --line-2: #23272c;
+    --accent: #5b8cff;
+    --accent-fg: #0b1020;
+    --accent-soft: #1e2a47;
+    --danger: #ef5350;
+    --shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -307,3 +322,27 @@ input, select, textarea { font: inherit; color: inherit; }
   .month-chip { padding: 0 3px; }
   .tg-dom { font-size: 16px; width: 30px; height: 30px; }
 }
+
+/* ---------- Settings ---------- */
+.settings-link { align-self: flex-start; }
+.settings-title { margin: 0; font-size: 20px; font-weight: 600; }
+.theme-pick { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.theme-pick legend { font-size: 13px; font-weight: 600; color: var(--fg-2); padding: 0; margin-bottom: 8px; }
+.theme-opt { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.theme-opt:hover { background: var(--bg-2); }
+.theme-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.theme-opt input { margin: 0; accent-color: var(--accent); }
+.swatch { flex: none; width: 44px; height: 32px; border-radius: 6px; border: 1px solid var(--line); }
+.sw-system { background: linear-gradient(135deg, #fff 50%, #15171a 50%); }
+.sw-light { background: #fff; box-shadow: inset 0 6px 0 #2563eb; }
+.sw-dark { background: #15171a; box-shadow: inset 0 6px 0 #5b8cff; }
+.sw-study {
+  background:
+    linear-gradient(90deg, #c9a574 0 12px, transparent 12px),
+    linear-gradient(90deg, transparent 19px, rgba(214, 78, 88, .7) 19px 20px, transparent 20px),
+    repeating-linear-gradient(180deg, transparent 0 6px, rgba(100, 145, 205, .5) 6px 7px),
+    #fbf6ea;
+}
+.theme-text { display: flex; flex-direction: column; min-width: 0; }
+.theme-name { font-weight: 600; }
+.theme-desc { font-size: 12px; color: var(--fg-2); }
